@@ -616,6 +616,10 @@ int main() {
         if (secim == 0) return 0;
         try {
             calistir(b, secim);
+        } catch (const HesapBulunamadi& e) {   // önce özel hata yakalanmalı
+            std::cout << e.what() << "\nKayıtlı numaralar:";
+            for (const Hesap* h : b.hesapListesi()) std::cout << ' ' << h->no();
+            std::cout << '\n';
         } catch (const BankaHatasi& e) {
             std::cout << e.what() << '\n';
         }
