@@ -488,4 +488,137 @@ private:
 
 }  // namespace banka
 
-int main() {}
+// ================= Menü =================
+#ifndef TEST_MODU   // testler bu dosyayı içine alırken menüyü dışarıda bırakıyor
+using namespace banka;
+
+std::string satirOku(const std::string& soru) {
+    std::cout << soru;
+    std::string s;
+    if (!std::getline(std::cin, s)) std::exit(0);
+    return s;
+}
+
+// Sayı ya da tarih okur, yanlış yazılırsa tekrar sorar
+template <typename T>
+T oku(const std::string& soru) {
+    while (true) {
+        std::istringstream akis(satirOku(soru));
+        T x{};
+        if (akis >> x) return x;
+        std::cout << "Hatalı giriş.\n";
+    }
+}
+
+double sayiOku(const std::string& soru) {
+    while (true) {
+        std::string s = satirOku(soru);
+        for (char& c : s)
+            if (c == ',') c = '.';   // 12,50 de yazılabilsin
+        std::istringstream akis(s);
+        double x = 0;
+        if (akis >> x && akis.eof() && x >= 0 && x <= 1e9) return x;
+        std::cout << "500 ya da 12,50 gibi bir sayı yazın.\n";
+    }
+}
+Para paraOku(const std::string& soru) { return Para(std::llround(sayiOku(soru) * 100)); }
+
+void hesapAc(Banka& b) {
+    int m = oku<int>("Müşteri no: ");
+    b.musteri(m);   // müşteri yoksa boşuna soru sormayalım
+    int tur = oku<int>("1 Vadesiz, 2 Vadeli, 3 Kredi kartı: ");
+    std::string no = b.yeniNo();
+    if (tur == 1) {
+        b.hesapEkle(std::make_shared<VadesizHesap>(no, paraOku("Ek hesap limiti: ")), m);
+    } else if (tur == 2) {
+        Para tutar = paraOku("Yatırılacak tutar: ");
+        Tarih vade = oku<Tarih>("Vade (yıl ay gün): ");
+        double faiz = sayiOku("Yıllık faiz (%): ");
+        if (vade <= b.bugun()) throw BankaHatasi("Vade bugünden sonra olmalı.");
+        auto h = std::make_shared<VadeliHesap>(no, vade, faiz);
+        h->paraYatir(tutar, b.bugun());
+        b.hesapEkle(h, m);
+    } else if (tur == 3) {
+        b.hesapEkle(std::make_shared<KrediKartiHesabi>(no, paraOku("Kart limiti: "), 4), m);
+    } else {
+        throw BankaHatasi("Böyle bir hesap türü yok.");
+    }
+    std::cout << "Hesap açıldı: " << b.hesap(no) << '\n';
+}
+
+void ozetYaz(Banka& b) {
+    std::string no = satirOku("Hesap no: ");
+    const Hesap& h = b.hesap(no);
+    std::cout << h << "\nSahipler: ";
+    const char* ayrac = "";
+    for (const auto& ad : b.sahipler(no)) {
+        std::cout << ayrac << ad;
+        ayrac = ", ";
+    }
+    std::cout << "\nSon işlemler (eskiden yeniye):\n";
+    for (const auto& i : h.gunluk()) std::cout << "  " << i << '\n';
+}
+
+void calistir(Banka& b, int secim) {
+    if (secim == 1) {
+        int no = b.musteriEkle(satirOku("Ad soyad: "));
+        std::cout << "Müşteri no: " << no << '\n';
+    } else if (secim == 2) {
+        hesapAc(b);
+    } else if (secim == 3) {
+        std::string no = satirOku("Hesap no: ");
+        b.ortakEkle(no, oku<int>("Ortak olacak müşteri no: "));
+        std::cout << "Ortak eklendi.\n";
+    } else if (secim == 4 || secim == 5) {
+        Hesap& h = b.hesap(satirOku("Hesap no: "));
+        Para t = paraOku("Tutar (TL): ");
+        if (secim == 4) h.paraYatir(t, b.bugun());
+        else h.paraCek(t, b.bugun());
+        std::cout << h << '\n';
+    } else if (secim == 6) {
+        std::string kaynak = satirOku("Kaynak hesap no: "), hedef = satirOku("Hedef hesap no: ");
+        b.havale(kaynak, hedef, paraOku("Tutar (TL): "));
+        std::cout << "Havale yapıldı.\n";
+    } else if (secim == 7) {
+        ozetYaz(b);
+    } else if (secim == 8) {
+        std::size_t adet = b.aySonunuIslet();
+        std::cout << "Ay sonu işlendi (yeni tarih " << b.bugun() << "): " << adet << " hesap güncellendi.\n";
+    } else if (secim == 9) {
+        b.ornekVeri();
+        std::cout << "Örnek veri yüklendi.\n";
+    } else if (secim == 10) {
+        for (int no : b.musteriDizini()) std::cout << "  " << b.musteri(no).ad() << " (no " << no << ")\n";
+    } else if (secim == 11) {
+        for (const auto& k : b.enBuyukIslemler(10)) std::cout << "  " << k.no << "  " << k.islem << '\n';
+    } else if (secim == 12) {
+        for (const Hesap* h : b.bakiyeyeGoreSirali()) std::cout << "  " << *h << '\n';
+        std::cout << "Eksi bakiyeli:";
+        for (const Hesap* h : b.eksiBakiyeliler()) std::cout << ' ' << h->no();
+        std::cout << "\nToplam mevduat: " << b.toplamMevduat() << '\n';
+    } else {
+        std::cout << "Böyle bir seçenek yok.\n";
+    }
+}
+
+int main() {
+#ifdef _WIN32
+    std::system("chcp 65001 > nul < nul");   // konsolda Türkçe harfler için
+#endif
+    Banka b;
+    while (true) {
+        std::cout << "\n====== KumbaraBank ======  (tarih: " << b.bugun() << ")\n"
+                  << " 1) Müşteri ekle    2) Hesap aç           3) Ortak ekle\n"
+                  << " 4) Para yatır      5) Para çek           6) Havale\n"
+                  << " 7) Hesap özeti     8) Ay sonunu işlet    9) Örnek veri yükle\n"
+                  << "10) Müşteri dizini 11) En büyük işlemler 12) Raporlar    0) Çıkış\n";
+        int secim = oku<int>("Seçiminiz: ");
+        if (secim == 0) return 0;
+        try {
+            calistir(b, secim);
+        } catch (const BankaHatasi& e) {
+            std::cout << e.what() << '\n';
+        }
+    }
+}
+#endif
