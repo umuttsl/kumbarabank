@@ -6,8 +6,10 @@ classDiagram
         +hesapEkle(hesap, musteriNo)
         +ortakEkle(no, musteriNo)
         +havale(kaynak, hedef, tutar)
-        +bul(no)
+        +hesap(no)
         +aySonunuIslet()
+        +kaydet(akis)
+        +yukle(akis)
         +ornekVeri()
     }
     class Musteri {
@@ -23,6 +25,7 @@ classDiagram
         +paraYatir(tutar, tarih)
         +aySonu(tarih)*
         +ozet()*
+        +tanim()*
         #cekilebilirMi(tutar, tarih)
     }
     class VadesizHesap {
@@ -46,11 +49,30 @@ classDiagram
         +begin()
         +end()
     }
+    class HashTablosu~T~ {
+        +ekle(anahtar, deger)
+        +bul(anahtar)
+    }
+    class Obek~T~ {
+        +ekle(deger)
+        +cikar()
+    }
+    class AramaAgaci~T~ {
+        +ekle(deger)
+        +gez(islev)
+    }
+    class BankaHatasi
     Hesap <|-- VadesizHesap
     Hesap <|-- VadeliHesap
     Hesap <|-- KrediKartiHesabi
     Banka o-- Hesap : shared_ptr
     Musteri o-- Hesap : shared_ptr
     Banka *-- Musteri
+    Banka *-- HashTablosu
+    Banka ..> Obek
+    Banka ..> AramaAgaci
     Hesap *-- SinirliGunluk
     SinirliGunluk *-- Kuyruk
+    BankaHatasi <|-- YetersizBakiye
+    BankaHatasi <|-- HesapBulunamadi
+    BankaHatasi <|-- VadeDolmadi
