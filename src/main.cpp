@@ -2,13 +2,22 @@
 #include <cmath>
 #include <compare>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace banka {
+
+// E2: hata sınıfları
+struct BankaHatasi : std::runtime_error { using std::runtime_error::runtime_error; };
+struct YetersizBakiye : BankaHatasi { using BankaHatasi::BankaHatasi; };
+struct HesapBulunamadi : BankaHatasi { using BankaHatasi::BankaHatasi; };
+struct VadeDolmadi : BankaHatasi { using BankaHatasi::BankaHatasi; };
 
 std::string iki(long long n) { return (n < 10 ? "0" : "") + std::to_string(n); }  // 5 -> "05"
 
@@ -16,6 +25,7 @@ std::string iki(long long n) { return (n < 10 ? "0" : "") + std::to_string(n); }
 class Para {
 public:
     explicit Para(long long kurus = 0) : kurus_(kurus) {}
+    long long kurus() const { return kurus_; }
     Para operator+(Para p) const { return Para(kurus_ + p.kurus_); }
     Para operator-(Para p) const { return Para(kurus_ - p.kurus_); }
     Para operator*(int n) const { return Para(kurus_ * n); }
@@ -45,6 +55,9 @@ std::istream& operator>>(std::istream& is, Tarih& t) {
     is >> t.yil >> t.ay >> t.gun;
     if (t.ay < 1 || t.ay > 12 || t.gun < 1 || t.gun > sonGun(t.yil, t.ay)) is.setstate(std::ios::failbit);
     return is;
+}
+std::string duz(const Tarih& t) {  // dosyaya "2027 5 1" diye yazmak için
+    return std::to_string(t.yil) + " " + std::to_string(t.ay) + " " + std::to_string(t.gun);
 }
 
 enum class Tur { Yatirma, Cekme, HavaleGiden, HavaleGelen, Faiz, Ucret };
@@ -76,15 +89,10 @@ public:
         const Dugum* d_;
     };
     void ekle(const T& deger) {
-        auto yeni = std::make_unique<Dugum>(Dugum{deger, nullptr});
+        std::unique_ptr<Dugum>* yer = &bas_;
+        while (*yer) yer = &(*yer)->sonraki;  // ilk boş yere kadar yürü
+        *yer = std::make_unique<Dugum>(Dugum{deger, nullptr});
         ++boyut_;
-        if (!bas_) {
-            bas_ = std::move(yeni);
-            return;
-        }
-        Dugum* son = bas_.get();
-        while (son->sonraki) son = son->sonraki.get();
-        son->sonraki = std::move(yeni);
     }
     void cikar() {
         if (!bas_) return;
@@ -126,25 +134,26 @@ public:
     Para bakiye() const { return bakiye_; }
     const SinirliGunluk<Islem>& gunluk() const { return gunluk_; }
 
-    bool paraYatir(Para t, const Tarih& bugun, Tur tur = Tur::Yatirma) {
-        if (t <= Para(0)) return false;
+    void paraYatir(Para t, const Tarih& bugun, Tur tur = Tur::Yatirma) {
+        pozitifMi(t);
         isle(tur, t, t, bugun);
-        return true;
     }
-    bool paraCek(Para t, const Tarih& bugun, Tur tur = Tur::Cekme) {
-        if (t <= Para(0) || !cekilebilirMi(t, bugun)) return false;
+    void paraCek(Para t, const Tarih& bugun, Tur tur = Tur::Cekme) {
+        pozitifMi(t);
+        if (!cekilebilirMi(t, bugun)) throw YetersizBakiye(no_ + ": bakiye ya da limit yetersiz.");
         isle(tur, t, Para(0) - t, bugun);
-        return true;
+    }
+    void kayitEkle(const Islem& i) {  // dosyadan yüklerken de kullanılıyor
+        bakiye_ = i.sonBakiye;
+        gunluk_.ekle(i);
     }
     virtual void aySonu(const Tarih& bugun) = 0;
     virtual std::string ozet() const = 0;
+    virtual std::string tanim() const = 0;  // dosyaya yazılacak satır
 
 protected:
     virtual bool cekilebilirMi(Para t, const Tarih&) const { return t <= bakiye_; }
-    void isle(Tur tur, Para tutar, Para degisim, const Tarih& bugun) {
-        bakiye_ += degisim;
-        gunluk_.ekle({tur, tutar, bakiye_, bugun});
-    }
+    void isle(Tur tur, Para tutar, Para degisim, const Tarih& bugun) { kayitEkle({tur, tutar, bakiye_ + degisim, bugun}); }
     template <typename T>
     std::string yazi(const std::string& tur, const std::string& etiket, const T& deger) const {
         std::ostringstream os;
@@ -153,6 +162,9 @@ protected:
     }
 
 private:
+    static void pozitifMi(Para t) {
+        if (t <= Para(0)) throw BankaHatasi("Tutar sıfırdan büyük olmalı.");
+    }
     std::string no_;
     Para bakiye_;
     SinirliGunluk<Islem> gunluk_{10};
@@ -164,6 +176,7 @@ public:
     VadesizHesap(const std::string& no, Para ekLimit) : Hesap(no), ekLimit_(ekLimit) {}
     void aySonu(const Tarih& bugun) override { isle(Tur::Ucret, Para(500), Para(-500), bugun); }  // 5 TL
     std::string ozet() const override { return yazi("Vadesiz", "ek hesap limiti", ekLimit_); }
+    std::string tanim() const override { return "V " + no() + " " + std::to_string(ekLimit_.kurus()); }
 protected:
     bool cekilebilirMi(Para t, const Tarih&) const override { return t <= bakiye() + ekLimit_; }
 private:
@@ -178,8 +191,12 @@ public:
         if (bugun <= vade_ && faiz > Para(0)) isle(Tur::Faiz, faiz, faiz, bugun);
     }
     std::string ozet() const override { return yazi("Vadeli", "vade", vade_); }
+    std::string tanim() const override { return "D " + no() + " " + duz(vade_) + " " + std::to_string(faiz_); }
 protected:
-    bool cekilebilirMi(Para t, const Tarih& bugun) const override { return bugun >= vade_ && t <= bakiye(); }
+    bool cekilebilirMi(Para t, const Tarih& bugun) const override {
+        if (bugun < vade_) throw VadeDolmadi("Vade dolmadan çekilemez: " + ozet());
+        return t <= bakiye();
+    }
 private:
     Tarih vade_;
     double faiz_;
@@ -194,16 +211,118 @@ public:
         if (faiz > Para(0)) isle(Tur::Faiz, faiz, Para(0) - faiz, bugun);
     }
     std::string ozet() const override { return yazi("Kredi Kartı", "limit", limit_); }
+    std::string tanim() const override { return "K " + no() + " " + std::to_string(limit_.kurus()); }
 protected:
     bool cekilebilirMi(Para t, const Tarih&) const override { return t <= bakiye() + limit_; }
 private:
     Para limit_;
 };
 
+// E1: hesap numarasından yerini hemen bulmak için
+template <typename T>
+class HashTablosu {
+public:
+    void ekle(const std::string& a, const T& d) { kova_[sira(a)].push_back({a, d}); }
+    const T* bul(const std::string& a) const {
+        for (const auto& k : kova_[sira(a)])
+            if (k.first == a) return &k.second;
+        return nullptr;
+    }
+private:
+    static std::size_t sira(const std::string& s) {
+        std::size_t h = 0;
+        for (unsigned char c : s) h = h * 31 + c;
+        return h % 101;
+    }
+    std::vector<std::pair<std::string, T>> kova_[101];
+};
+
+// E3: öbek, en büyük eleman hep en başta
+template <typename T>
+class Obek {
+public:
+    void ekle(const T& d) {
+        v_.push_back(d);
+        for (std::size_t i = v_.size() - 1; i > 0 && v_[(i - 1) / 2] < v_[i]; i = (i - 1) / 2)
+            std::swap(v_[i], v_[(i - 1) / 2]);
+    }
+    T cikar() {
+        T tepe = v_.at(0);
+        v_[0] = v_.back();
+        v_.pop_back();
+        for (std::size_t i = 0, c = 1; c < v_.size(); i = c, c = 2 * c + 1) {
+            if (c + 1 < v_.size() && v_[c] < v_[c + 1]) ++c;
+            if (!(v_[i] < v_[c])) break;
+            std::swap(v_[i], v_[c]);
+        }
+        return tepe;
+    }
+    bool bosMu() const { return v_.empty(); }
+private:
+    std::vector<T> v_;
+};
+
+// E4: küçükler sola, büyükler sağa; soldan sağa gezince sıralı çıkar
+template <typename T>
+class AramaAgaci {
+    struct Dugum {
+        T deger;
+        std::unique_ptr<Dugum> sol, sag;
+    };
+public:
+    void ekle(const T& d) { ekle(kok_, d); }
+    template <typename F>
+    void gez(F is) const { gez(kok_.get(), is); }
+private:
+    static void ekle(std::unique_ptr<Dugum>& n, const T& d) {
+        if (!n) n = std::make_unique<Dugum>(Dugum{d, nullptr, nullptr});
+        else ekle(d < n->deger ? n->sol : n->sag, d);
+    }
+    template <typename F>
+    static void gez(const Dugum* n, F& is) {
+        if (!n) return;
+        gez(n->sol.get(), is);
+        is(n->deger);
+        gez(n->sag.get(), is);
+    }
+    std::unique_ptr<Dugum> kok_;
+};
+
+// Türkçe harfler sıralamada en sona düşmesin diye: "Ç" -> "C~"
+std::string anahtar(std::string ad) {
+    const char* h[] = {"Ç", "C~", "Ğ", "G~", "İ", "I~", "Ö", "O~", "Ş", "S~", "Ü", "U~",
+                       "ç", "c~", "ğ", "g~", "ı", "h~", "ö", "o~", "ş", "s~", "ü", "u~"};
+    for (int i = 0; i < 24; i += 2)
+        for (auto p = ad.find(h[i]); p != std::string::npos; p = ad.find(h[i])) ad.replace(p, 2, h[i + 1]);
+    return ad;
+}
+
+// E5: kendi şablon algoritmalarımız
+template <typename T, typename K>
+std::vector<T> filtrele(const std::vector<T>& v, K kosul) {
+    std::vector<T> sonuc;
+    for (const T& x : v)
+        if (kosul(x)) sonuc.push_back(x);
+    return sonuc;
+}
+template <typename T, typename A>
+Para topla(const std::vector<T>& v, A al) {
+    Para toplam;
+    for (const T& x : v) toplam += al(x);
+    return toplam;
+}
+template <typename T, typename O>
+void sirala(std::vector<T>& v, O once) {
+    for (std::size_t i = 0; i < v.size(); ++i)
+        for (std::size_t j = i + 1; j < v.size(); ++j)
+            if (once(v[j], v[i])) std::swap(v[i], v[j]);
+}
+
 class Musteri {
 public:
     Musteri(const std::string& ad) : ad_(ad) {}
     std::string ad() const { return ad_; }
+    const std::vector<std::shared_ptr<Hesap>>& hesaplar() const { return hesaplar_; }
     void hesapBagla(std::shared_ptr<Hesap> h) { hesaplar_.push_back(h); }
     Hesap& hesap(std::size_t i) { return *hesaplar_.at(i); }
     bool sahipMi(const std::string& no) const {
@@ -218,28 +337,31 @@ private:
 
 class Banka {
 public:
+    using Liste = std::vector<std::shared_ptr<Hesap>>;
     Tarih bugun() const { return bugun_; }
     int musteriEkle(const std::string& ad) {
+        if (ad.empty()) throw BankaHatasi("Ad boş olamaz.");
         musteriler_.emplace_back(ad);
         return static_cast<int>(musteriler_.size());  // müşteri numarası
     }
-    bool musteriVar(int no) const { return no >= 1 && no <= static_cast<int>(musteriler_.size()); }
-    Musteri& musteri(int no) { return musteriler_.at(no - 1); }
+    Musteri& musteri(int no) {
+        if (no < 1 || no > static_cast<int>(musteriler_.size())) throw BankaHatasi("Müşteri yok.");
+        return musteriler_[no - 1];
+    }
     std::string yeniNo() const { return "TR" + std::to_string(10001 + hesaplar_.size()).substr(1); }  // TR0001
+    std::shared_ptr<Hesap> hesap(const std::string& no) const {
+        const std::size_t* yer = tablo_.bul(no);
+        if (!yer) throw HesapBulunamadi("Hesap bulunamadı: " + no);
+        return hesaplar_[*yer];
+    }
     void hesapEkle(std::shared_ptr<Hesap> h, int musteriNo) {
-        musteri(musteriNo).hesapBagla(h);
-        hesaplar_.push_back(h);
+        musteri(musteriNo).hesapBagla(h);  // müşteri yoksa hesap da eklenmez
+        hesapKoy(h);
     }
-    std::shared_ptr<Hesap> bul(const std::string& no) const {
-        for (const auto& h : hesaplar_)
-            if (h->no() == no) return h;
-        return nullptr;
-    }
-    bool ortakEkle(const std::string& no, int musteriNo) {
-        auto h = bul(no);
-        if (!h || !musteriVar(musteriNo) || musteri(musteriNo).sahipMi(no)) return false;
+    void ortakEkle(const std::string& no, int musteriNo) {
+        auto h = hesap(no);
+        if (musteri(musteriNo).sahipMi(no)) throw BankaHatasi("Bu müşteri zaten hesabın sahibi.");
         musteri(musteriNo).hesapBagla(h);
-        return true;
     }
     std::string sahipler(const std::string& no) const {
         std::string adlar;
@@ -247,12 +369,11 @@ public:
             if (m.sahipMi(no)) adlar += (adlar.empty() ? "" : ", ") + m.ad();
         return adlar;
     }
-    // Önce çekiyoruz: çekilemezse hiçbir şey değişmiyor
-    bool havale(const std::string& kaynakNo, const std::string& hedefNo, Para t) {
-        auto kaynak = bul(kaynakNo), hedef = bul(hedefNo);
-        if (!kaynak || !hedef || kaynak == hedef) return false;
-        if (!kaynak->paraCek(t, bugun_, Tur::HavaleGiden)) return false;
-        return hedef->paraYatir(t, bugun_, Tur::HavaleGelen);
+    void havale(const std::string& kaynakNo, const std::string& hedefNo, Para t) {
+        auto kaynak = hesap(kaynakNo), hedef = hesap(hedefNo);
+        if (kaynak == hedef) throw BankaHatasi("Aynı hesaba havale yapılamaz.");
+        kaynak->paraCek(t, bugun_, Tur::HavaleGiden);  // hata olursa burada durur, hiçbir şey değişmez
+        hedef->paraYatir(t, bugun_, Tur::HavaleGelen);
     }
     std::size_t aySonunuIslet() {
         bugun_.ay = bugun_.ay % 12 + 1;
@@ -261,8 +382,74 @@ public:
         for (auto& h : hesaplar_) h->aySonu(bugun_);
         return hesaplar_.size();
     }
-    bool ornekVeri() {
-        if (!musteriler_.empty()) return false;
+    std::vector<std::pair<Para, std::string>> enBuyukIslemler(std::size_t n) const {
+        Obek<std::pair<Para, std::string>> obek;
+        for (const auto& h : hesaplar_)
+            for (const auto& i : h->gunluk()) {
+                std::ostringstream os;
+                os << h->no() << "  " << i;
+                obek.ekle({i.tutar, os.str()});
+            }
+        std::vector<std::pair<Para, std::string>> sonuc;
+        while (sonuc.size() < n && !obek.bosMu()) sonuc.push_back(obek.cikar());
+        return sonuc;
+    }
+    std::vector<std::string> musteriDizini() const {
+        AramaAgaci<std::pair<std::string, std::string>> agac;  // {sıralama anahtarı, ad}
+        for (const auto& m : musteriler_) agac.ekle({anahtar(m.ad()), m.ad()});
+        std::vector<std::string> adlar;
+        agac.gez([&](const auto& k) { adlar.push_back(k.second); });
+        return adlar;
+    }
+    Liste eksiBakiyeliler() const {
+        return filtrele(hesaplar_, [](const auto& h) { return h->bakiye() < Para(0); });
+    }
+    Para toplamMevduat() const {
+        return topla(hesaplar_, [](const auto& h) { return h->bakiye() > Para(0) ? h->bakiye() : Para(0); });
+    }
+    Liste bakiyeyeGoreSirali() const {
+        Liste v = hesaplar_;
+        sirala(v, [](const auto& a, const auto& b) { return a->bakiye() > b->bakiye(); });
+        return v;
+    }
+    // E6: T tarih, V/D/K hesap, I işlem, M müşteri, S müşterinin hesabı
+    void kaydet(std::ostream& os) const {
+        os << "T " << duz(bugun_) << '\n';
+        for (const auto& h : hesaplar_) {
+            os << h->tanim() << '\n';
+            for (const auto& i : h->gunluk())
+                os << "I " << static_cast<int>(i.tur) << ' ' << i.tutar.kurus() << ' ' << i.sonBakiye.kurus() << ' ' << duz(i.tarih) << '\n';
+        }
+        for (const auto& m : musteriler_) {
+            os << "M " << m.ad() << '\n';
+            for (const auto& h : m.hesaplar()) os << "S " << h->no() << '\n';
+        }
+    }
+    // Önce yeni bir bankaya okuyoruz; dosya bozuksa eldeki veri aynı kalıyor
+    void yukle(std::istream& is) {
+        if (!is) throw BankaHatasi("Dosya açılamadı.");
+        Banka yeni;
+        std::string etiket, no, ad;
+        while (is >> etiket) {
+            long long a = 0, b = 0;
+            Tarih t;
+            double faiz = 0;
+            int tur = 0;
+            if (etiket == "T") is >> yeni.bugun_;
+            else if (etiket == "V" && is >> no >> a) yeni.hesapKoy(std::make_shared<VadesizHesap>(no, Para(a)));
+            else if (etiket == "D" && is >> no >> t >> faiz) yeni.hesapKoy(std::make_shared<VadeliHesap>(no, t, faiz));
+            else if (etiket == "K" && is >> no >> a) yeni.hesapKoy(std::make_shared<KrediKartiHesabi>(no, Para(a)));
+            else if (etiket == "I" && is >> tur >> a >> b >> t && tur >= 0 && tur <= 5 && !yeni.hesaplar_.empty())
+                yeni.hesaplar_.back()->kayitEkle({static_cast<Tur>(tur), Para(a), Para(b), t});
+            else if (etiket == "M" && std::getline(is >> std::ws, ad)) yeni.musteriEkle(ad);
+            else if (etiket == "S" && is >> no) yeni.ortakEkle(no, static_cast<int>(yeni.musteriler_.size()));
+            else throw BankaHatasi("Dosya bozuk.");
+            if (!is) throw BankaHatasi("Dosya bozuk.");
+        }
+        *this = std::move(yeni);
+    }
+    void ornekVeri() {
+        if (!musteriler_.empty()) throw BankaHatasi("Örnek veri sadece boş bankaya yüklenir.");
         int ayse = musteriEkle("Ayşe Yılmaz"), mehmet = musteriEkle("Mehmet Kaya"), cigdem = musteriEkle("Çiğdem Demir");
         auto ortak = std::make_shared<VadesizHesap>(yeniNo(), Para(100000));
         ortak->paraYatir(Para(200000), {2026, 11, 2});
@@ -275,12 +462,16 @@ public:
         auto kart = std::make_shared<KrediKartiHesabi>(yeniNo(), Para(500000));
         kart->paraCek(Para(80000), {2026, 11, 20});
         hesapEkle(kart, cigdem);
-        return true;
     }
 private:
+    void hesapKoy(std::shared_ptr<Hesap> h) {
+        tablo_.ekle(h->no(), hesaplar_.size());
+        hesaplar_.push_back(h);
+    }
     Tarih bugun_;
-    std::vector<std::shared_ptr<Hesap>> hesaplar_;
+    Liste hesaplar_;
     std::vector<Musteri> musteriler_;
+    HashTablosu<std::size_t> tablo_;
 };
 
 }  // namespace banka
@@ -311,33 +502,20 @@ Para paraOku(const std::string& soru) { return Para(std::llround(oku<double>(sor
 
 void hesapAc(Banka& b) {
     int m = oku<int>("Müşteri no: ");
-    if (!b.musteriVar(m)) {
-        std::cout << "Müşteri yok.\n";
-        return;
-    }
+    b.musteri(m);  // yoksa baştan hata versin
     int tur = oku<int>("1 Vadesiz, 2 Vadeli, 3 Kredi kartı: ");
     std::string no = b.yeniNo();
-    if (tur == 1) {
-        b.hesapEkle(std::make_shared<VadesizHesap>(no, paraOku("Ek hesap limiti: ")), m);
-    } else if (tur == 2) {
+    if (tur == 1) b.hesapEkle(std::make_shared<VadesizHesap>(no, paraOku("Ek hesap limiti: ")), m);
+    else if (tur == 3) b.hesapEkle(std::make_shared<KrediKartiHesabi>(no, paraOku("Kart limiti: ")), m);
+    else if (tur == 2) {
         Para tutar = paraOku("Yatırılacak tutar: ");
         Tarih vade = oku<Tarih>("Vade (yıl ay gün): ");
+        if (vade <= b.bugun()) throw BankaHatasi("Vade bugünden sonra olmalı.");
         auto h = std::make_shared<VadeliHesap>(no, vade, oku<double>("Yıllık faiz (%): "));
         h->paraYatir(tutar, b.bugun());
         b.hesapEkle(h, m);
-    } else if (tur == 3) {
-        b.hesapEkle(std::make_shared<KrediKartiHesabi>(no, paraOku("Kart limiti: ")), m);
-    } else {
-        std::cout << "Böyle bir tür yok.\n";
-        return;
-    }
-    std::cout << "Açıldı: " << *b.bul(no) << '\n';
-}
-
-std::shared_ptr<Hesap> hesapSor(Banka& b) {
-    auto h = b.bul(satirOku("Hesap no: "));
-    if (!h) std::cout << "Hesap bulunamadı.\n";
-    return h;
+    } else throw BankaHatasi("Böyle bir hesap türü yok.");
+    std::cout << "Açıldı: " << *b.hesap(no) << '\n';
 }
 
 int main() {
@@ -347,39 +525,62 @@ int main() {
     Banka b;
     while (true) {
         std::cout << "\n====== KumbaraBank ====== (tarih: " << b.bugun() << ")\n"
-                  << "1) Müşteri ekle  2) Hesap aç   3) Ortak ekle       4) Para yatır   5) Para çek\n"
-                  << "6) Havale        7) Özet       8) Ay sonunu işlet  9) Örnek veri   0) Çıkış\n";
+                  << " 1) Müşteri ekle    2) Hesap aç            3) Ortak ekle   4) Para yatır   5) Para çek\n"
+                  << " 6) Havale          7) Hesap özeti         8) Ay sonunu işlet   9) Örnek veri\n"
+                  << "10) Müşteri dizini 11) En büyük işlemler  12) Raporlar    13) Kaydet      14) Yükle   0) Çıkış\n";
         int secim = oku<int>("Seçiminiz: ");
         if (secim == 0) break;
-        if (secim == 1) {
-            int no = b.musteriEkle(satirOku("Ad soyad: "));
-            std::cout << "Müşteri no: " << no << '\n';
-        } else if (secim == 2) {
-            hesapAc(b);
-        } else if (secim == 3) {
-            std::string no = satirOku("Hesap no: ");
-            bool oldu = b.ortakEkle(no, oku<int>("Müşteri no: "));
-            std::cout << (oldu ? "Ortak eklendi.\n" : "Eklenemedi.\n");
-        } else if (secim == 4 || secim == 5) {
-            if (auto h = hesapSor(b)) {
+        try {
+            if (secim == 1) {
+                int no = b.musteriEkle(satirOku("Ad soyad: "));
+                std::cout << "Müşteri no: " << no << '\n';
+            } else if (secim == 2) {
+                hesapAc(b);
+            } else if (secim == 3) {
+                std::string no = satirOku("Hesap no: ");
+                b.ortakEkle(no, oku<int>("Müşteri no: "));
+                std::cout << "Ortak eklendi.\n";
+            } else if (secim == 4 || secim == 5) {
+                auto h = b.hesap(satirOku("Hesap no: "));
                 Para t = paraOku("Tutar (TL): ");
-                bool oldu = secim == 4 ? h->paraYatir(t, b.bugun()) : h->paraCek(t, b.bugun());
-                std::cout << (oldu ? "Tamam: " : "Olmadı (tutar, bakiye, limit ya da vade uygun değil): ") << *h << '\n';
-            }
-        } else if (secim == 6) {
-            std::string kaynak = satirOku("Kaynak hesap no: "), hedef = satirOku("Hedef hesap no: ");
-            bool oldu = b.havale(kaynak, hedef, paraOku("Tutar (TL): "));
-            std::cout << (oldu ? "Havale yapıldı.\n" : "Havale yapılamadı, bakiyeler değişmedi.\n");
-        } else if (secim == 7) {
-            if (auto h = hesapSor(b)) {
+                if (secim == 4) h->paraYatir(t, b.bugun());
+                else h->paraCek(t, b.bugun());
+                std::cout << "Tamam: " << *h << '\n';
+            } else if (secim == 6) {
+                std::string kaynak = satirOku("Kaynak hesap no: "), hedef = satirOku("Hedef hesap no: ");
+                b.havale(kaynak, hedef, paraOku("Tutar (TL): "));
+                std::cout << "Havale yapıldı.\n";
+            } else if (secim == 7) {
+                auto h = b.hesap(satirOku("Hesap no: "));
                 std::cout << *h << "\nSahipler: " << b.sahipler(h->no()) << "\nSon işlemler:\n";
                 for (const auto& i : h->gunluk()) std::cout << "  " << i << '\n';
+            } else if (secim == 8) {
+                std::size_t adet = b.aySonunuIslet();
+                std::cout << "Ay sonu işlendi (" << b.bugun() << "), " << adet << " hesap.\n";
+            } else if (secim == 9) {
+                b.ornekVeri();
+                std::cout << "Örnek veri yüklendi.\n";
+            } else if (secim == 10) {
+                for (const auto& ad : b.musteriDizini()) std::cout << "  " << ad << '\n';
+            } else if (secim == 11) {
+                for (const auto& k : b.enBuyukIslemler(10)) std::cout << "  " << k.second << '\n';
+            } else if (secim == 12) {
+                for (const auto& h : b.bakiyeyeGoreSirali()) std::cout << "  " << *h << '\n';
+                std::cout << "Eksi bakiyeli:";
+                for (const auto& h : b.eksiBakiyeliler()) std::cout << ' ' << h->no();
+                std::cout << "\nToplam mevduat: " << b.toplamMevduat() << '\n';
+            } else if (secim == 13) {
+                std::ofstream dosya("banka.txt");
+                b.kaydet(dosya);
+                if (!dosya) throw BankaHatasi("Dosyaya yazılamadı.");
+                std::cout << "banka.txt dosyasına kaydedildi.\n";
+            } else if (secim == 14) {
+                std::ifstream dosya("banka.txt");
+                b.yukle(dosya);
+                std::cout << "Yüklendi.\n";
             }
-        } else if (secim == 8) {
-            std::size_t adet = b.aySonunuIslet();
-            std::cout << "Ay sonu işlendi (" << b.bugun() << "), " << adet << " hesap.\n";
-        } else if (secim == 9) {
-            std::cout << (b.ornekVeri() ? "Örnek veri yüklendi.\n" : "Banka boş değil.\n");
+        } catch (const BankaHatasi& e) {
+            std::cout << e.what() << '\n';
         }
     }
 }
