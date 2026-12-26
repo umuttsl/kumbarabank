@@ -8,8 +8,8 @@ Küçük bir banka programı. Müşteri ekleyip hesap açıyorsunuz, para yatır
 
 | Üye | Öğrenci no | Baktığı kısım |
 |---|---|---|
-| Umut Sarıarslan | 453736 | Para, Tarih, Kuyruk, günlük, hash tablosu, öbek, testler |
-| Umud Elgün | 453755 | Hatalar, hesaplar, ağaç, raporlar, Banka, menü |
+| Umut Sarıarslan | 453736 | Para, Tarih, Kuyruk, günlük, testler |
+| Umud Elgün | 453755 | Hesaplar, Musteri, Banka, menü |
 
 **Demo videosu:** [VIDEO BAĞLANTISI]
 
@@ -44,16 +44,6 @@ Menüde **9**'a basınca 3 müşteri ve 3 hesap yükleniyor.
 | TR0002 | Vadeli | Ayşe | 10000,00 TL, vade 2027-05-01, yıllık %30 |
 | TR0003 | Kredi kartı | Çiğdem | 800,00 TL borç, limit 5000,00 TL |
 
-## Yapılan ek puan maddeleri
-
-| Madde | Koddaki sınıf | Menü |
-|---|---|---|
-| E1 Hash tablosu (+3) | `HashTablosu` | hesap arayan her işlem |
-| E2 Hata sınıfları, güvenli havale (+4) | `BankaHatasi` ve alt sınıfları, `havale` | 6 |
-| E3 En büyük işlemler (+3) | `Obek` | 11 |
-| E4 Müşteri dizini (+2) | `AramaAgaci` | 10 |
-| E5 Raporlar (+3) | `filtrele`, `topla`, `sirala` | 12 |
-
 ## Dosyalar
 
 ```
@@ -62,4 +52,4 @@ tests/testler.cpp testler
 docs/             rapor.pdf, sinif-diyagrami.png
 ```
 
-Yapay zekâ kullanımı `docs/rapor.pdf` içinde yazıyor.
+Ek puan maddelerini yapmadık. Yapay zekâ kullanımı `docs/rapor.pdf` içinde yazıyor.
