@@ -71,6 +71,69 @@ std::ostream& operator<<(std::ostream& os, const Islem& i) {
     return os << i.tarih << "  " << adlar[static_cast<int>(i.tur)] << "  " << i.tutar << "  bakiye " << i.sonBakiye;
 }
 
+// ================= Kuyruk ve günlük =================
+
+// İlk giren ilk çıkar. Her kutu (düğüm) bir sonrakini tutuyor.
+template <typename T>
+class Kuyruk {
+    struct Dugum {
+        T deger;
+        std::unique_ptr<Dugum> sonraki;
+    };
+
+public:
+    class const_iterator {   // for döngüsüyle gezebilmek için
+    public:
+        const_iterator(const Dugum* d) : d_(d) {}
+        const T& operator*() const { return d_->deger; }
+        const_iterator& operator++() { d_ = d_->sonraki.get(); return *this; }
+        bool operator!=(const const_iterator& o) const { return d_ != o.d_; }
+
+    private:
+        const Dugum* d_;
+    };
+
+    void ekle(const T& deger) {
+        auto yeni = std::make_unique<Dugum>(Dugum{deger, nullptr});
+        Dugum* adres = yeni.get();
+        if (!bas_) bas_ = std::move(yeni);
+        else son_->sonraki = std::move(yeni);
+        son_ = adres;
+        ++boyut_;
+    }
+    void cikar() {
+        if (!bas_) return;
+        bas_ = std::move(bas_->sonraki);
+        --boyut_;
+    }
+    std::size_t boyut() const { return boyut_; }
+    const_iterator begin() const { return bas_.get(); }
+    const_iterator end() const { return nullptr; }
+
+private:
+    std::unique_ptr<Dugum> bas_;
+    Dugum* son_ = nullptr;
+    std::size_t boyut_ = 0;
+};
+
+// Sadece son N kaydı tutar
+template <typename T>
+class SinirliGunluk {
+public:
+    explicit SinirliGunluk(std::size_t kapasite) : kapasite_(kapasite) {}
+    void ekle(const T& kayit) {
+        kuyruk_.ekle(kayit);
+        if (kuyruk_.boyut() > kapasite_) kuyruk_.cikar();
+    }
+    std::size_t boyut() const { return kuyruk_.boyut(); }
+    auto begin() const { return kuyruk_.begin(); }
+    auto end() const { return kuyruk_.end(); }
+
+private:
+    Kuyruk<T> kuyruk_;
+    std::size_t kapasite_;
+};
+
 }  // namespace banka
 
 int main() {}
