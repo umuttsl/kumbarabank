@@ -1,0 +1,76 @@
+// KumbaraBank - küçük banka programı (Yazılım Geliştirme I dönem projesi)
+#include <compare>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace banka {
+
+// ================= Para, Tarih, Islem =================
+
+std::string iki(long long n) { return (n < 10 ? "0" : "") + std::to_string(n); }   // 5 -> "05"
+
+// Parayı kuruş olarak tam sayıda tutuyoruz, çünkü double küsuratta hata yapıyor
+class Para {
+public:
+    explicit Para(long long kurus = 0) : kurus_(kurus) {}
+    Para operator+(Para p) const { return Para(kurus_ + p.kurus_); }
+    Para operator-(Para p) const { return Para(kurus_ - p.kurus_); }
+    Para operator*(int n) const { return Para(kurus_ * n); }
+    Para& operator+=(Para p) { kurus_ += p.kurus_; return *this; }
+    auto operator<=>(const Para&) const = default;
+    Para yuzde(double oran) const { return Para(std::llround(kurus_ * oran / 100.0)); }
+    std::string metin() const {
+        long long k = std::llabs(kurus_);
+        return (kurus_ < 0 ? "-" : "") + std::to_string(k / 100) + "," + iki(k % 100) + " TL";
+    }
+
+private:
+    long long kurus_;
+};
+Para operator*(int n, Para p) { return p * n; }
+std::ostream& operator<<(std::ostream& os, Para p) { return os << p.metin(); }
+
+int gunSayisi(int yil, int ay) {
+    if (ay == 2) return (yil % 4 == 0 && yil % 100 != 0) || yil % 400 == 0 ? 29 : 28;
+    return ay == 4 || ay == 6 || ay == 9 || ay == 11 ? 30 : 31;
+}
+
+struct Tarih {
+    int yil = 2026, ay = 11, gun = 30;
+    auto operator<=>(const Tarih&) const = default;   // önce yıl, sonra ay, sonra gün
+    std::string metin() const { return std::to_string(yil) + "-" + iki(ay) + "-" + iki(gun); }
+    Tarih sonrakiAySonu() const {
+        int y = ay == 12 ? yil + 1 : yil;
+        int a = ay % 12 + 1;
+        return {y, a, gunSayisi(y, a)};
+    }
+};
+std::ostream& operator<<(std::ostream& os, const Tarih& t) { return os << t.metin(); }
+std::istream& operator>>(std::istream& is, Tarih& t) {
+    is >> t.yil >> t.ay >> t.gun;
+    if (t.ay < 1 || t.ay > 12 || t.gun < 1 || t.gun > gunSayisi(t.yil, t.ay)) is.setstate(std::ios::failbit);
+    return is;
+}
+
+enum class Tur { Yatirma, Cekme, HavaleGiden, HavaleGelen, Faiz, Ucret };
+
+struct Islem {
+    Tur tur;
+    Para tutar, sonBakiye;
+    Tarih tarih;
+};
+std::ostream& operator<<(std::ostream& os, const Islem& i) {
+    const char* adlar[] = {"YATIRMA", "CEKME", "HAVALE-GIDEN", "HAVALE-GELEN", "FAIZ", "UCRET"};
+    return os << i.tarih << "  " << adlar[static_cast<int>(i.tur)] << "  " << i.tutar << "  bakiye " << i.sonBakiye;
+}
+
+}  // namespace banka
+
+int main() {}
