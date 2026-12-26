@@ -134,6 +134,107 @@ private:
     std::size_t kapasite_;
 };
 
+// ================= Hatalar ve hesaplar =================
+
+struct BankaHatasi : std::runtime_error { using std::runtime_error::runtime_error; };
+struct YetersizBakiye : BankaHatasi { using BankaHatasi::BankaHatasi; };
+struct HesapBulunamadi : BankaHatasi { using BankaHatasi::BankaHatasi; };
+struct VadeDolmadi : BankaHatasi { using BankaHatasi::BankaHatasi; };
+
+class Hesap {
+public:
+    Hesap(std::string no) : no_(no) {}
+    Hesap(const Hesap&) = delete;   // hesap kopyalanamaz
+    Hesap& operator=(const Hesap&) = delete;
+    virtual ~Hesap() = default;
+
+    const std::string& no() const { return no_; }
+    Para bakiye() const { return bakiye_; }
+    const SinirliGunluk<Islem>& gunluk() const { return gunluk_; }
+
+    void paraCek(Para t, const Tarih& bugun, Tur tur = Tur::Cekme) {
+        if (t <= Para(0)) throw BankaHatasi("Tutar sıfırdan büyük olmalı.");
+        if (!cekilebilirMi(t, bugun)) throw YetersizBakiye(no_ + ": bakiye ya da limit yetersiz.");
+        isle(tur, t, Para(0) - t, bugun);
+    }
+    void paraYatir(Para t, const Tarih& bugun, Tur tur = Tur::Yatirma) {
+        if (t <= Para(0)) throw BankaHatasi("Tutar sıfırdan büyük olmalı.");
+        isle(tur, t, t, bugun);
+    }
+    virtual void aySonu(const Tarih& bugun) = 0;
+    virtual std::string ozet() const = 0;
+
+protected:
+    virtual bool cekilebilirMi(Para t, const Tarih&) const { return t <= bakiye_; }
+    void isle(Tur tur, Para tutar, Para degisim, const Tarih& bugun) {
+        bakiye_ += degisim;
+        gunluk_.ekle({tur, tutar, bakiye_, bugun});
+    }
+
+private:
+    std::string no_;
+    Para bakiye_;
+    SinirliGunluk<Islem> gunluk_{10};
+};
+std::ostream& operator<<(std::ostream& os, const Hesap& h) { return os << h.ozet(); }
+
+class VadesizHesap : public Hesap {
+public:
+    VadesizHesap(std::string no, Para ekLimit) : Hesap(no), ekLimit_(ekLimit) {}
+    void aySonu(const Tarih& bugun) override { isle(Tur::Ucret, Para(500), Para(-500), bugun); }
+    std::string ozet() const override {
+        return "[Vadesiz] " + no() + "  bakiye " + bakiye().metin() + "  (ek hesap limiti " + ekLimit_.metin() + ")";
+    }
+
+protected:
+    bool cekilebilirMi(Para t, const Tarih&) const override { return t <= bakiye() + ekLimit_; }
+
+private:
+    Para ekLimit_;
+};
+
+class VadeliHesap : public Hesap {
+public:
+    VadeliHesap(std::string no, Tarih vade, double yillikFaiz) : Hesap(no), vade_(vade), faiz_(yillikFaiz) {}
+    void aySonu(const Tarih& bugun) override {
+        Para faiz = bakiye().yuzde(faiz_ / 12);
+        if (bugun <= vade_ && faiz > Para(0)) isle(Tur::Faiz, faiz, faiz, bugun);
+    }
+    std::string ozet() const override {
+        return "[Vadeli] " + no() + "  bakiye " + bakiye().metin() + "  (vade " + vade_.metin() + ")";
+    }
+
+protected:
+    bool cekilebilirMi(Para t, const Tarih& bugun) const override {
+        if (bugun < vade_) throw VadeDolmadi(no() + ": vade dolmadan çekim yapılamaz (vade " + vade_.metin() + ").");
+        return Hesap::cekilebilirMi(t, bugun);
+    }
+
+private:
+    Tarih vade_;
+    double faiz_;
+};
+
+// Kredi kartında eksi bakiye borç demek
+class KrediKartiHesabi : public Hesap {
+public:
+    KrediKartiHesabi(std::string no, Para limit, double aylikFaiz) : Hesap(no), limit_(limit), faiz_(aylikFaiz) {}
+    void aySonu(const Tarih& bugun) override {
+        Para faiz = (Para(0) - bakiye()).yuzde(faiz_);
+        if (faiz > Para(0)) isle(Tur::Faiz, faiz, Para(0) - faiz, bugun);
+    }
+    std::string ozet() const override {
+        return "[Kredi Kartı] " + no() + "  bakiye " + bakiye().metin() + "  (limit " + limit_.metin() + ")";
+    }
+
+protected:
+    bool cekilebilirMi(Para t, const Tarih&) const override { return t <= bakiye() + limit_; }
+
+private:
+    Para limit_;
+    double faiz_;
+};
+
 }  // namespace banka
 
 int main() {}
