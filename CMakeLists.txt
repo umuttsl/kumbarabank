@@ -12,3 +12,7 @@ else()
 endif()
 
 add_executable(uygulama src/main.cpp)
+
+enable_testing()
+add_executable(testler tests/testler.cpp)
+add_test(NAME tum_testler COMMAND testler)
