@@ -235,6 +235,57 @@ private:
     double faiz_;
 };
 
+// ================= Hash tablosu ve öbek =================
+
+// Hesap numarasından yerini hemen bulmak için
+template <typename T>
+class HashTablosu {
+public:
+    void ekle(const std::string& anahtar, const T& deger) { kova_[sira(anahtar)].push_back({anahtar, deger}); }
+    const T* bul(const std::string& anahtar) const {
+        for (const auto& k : kova_[sira(anahtar)])
+            if (k.first == anahtar) return &k.second;
+        return nullptr;
+    }
+
+private:
+    static std::size_t sira(const std::string& s) {
+        std::size_t h = 0;
+        for (unsigned char c : s) h = h * 31 + c;
+        return h % 101;
+    }
+    std::vector<std::pair<std::string, T>> kova_[101];
+};
+
+// En büyük eleman hep en başta durur
+template <typename T>
+class Obek {
+public:
+    void ekle(const T& d) {
+        v_.push_back(d);
+        for (std::size_t i = v_.size() - 1; i > 0 && v_[(i - 1) / 2] < v_[i]; i = (i - 1) / 2)
+            std::swap(v_[i], v_[(i - 1) / 2]);
+    }
+    T cikar() {
+        T tepe = v_.at(0);
+        v_[0] = v_.back();
+        v_.pop_back();
+        std::size_t i = 0;
+        while (2 * i + 1 < v_.size()) {
+            std::size_t c = 2 * i + 1;
+            if (c + 1 < v_.size() && v_[c] < v_[c + 1]) ++c;
+            if (!(v_[i] < v_[c])) break;
+            std::swap(v_[i], v_[c]);
+            i = c;
+        }
+        return tepe;
+    }
+    bool bosMu() const { return v_.empty(); }
+
+private:
+    std::vector<T> v_;
+};
+
 }  // namespace banka
 
 int main() {}
