@@ -1,0 +1,76 @@
+classDiagram
+    direction TB
+    class Banka {
+        -Tarih bugun_
+        +musteriEkle(ad)
+        +hesapEkle(hesap, musteriNo)
+        +ortakEkle(no, musteriNo)
+        +havale(kaynak, hedef, tutar)
+        +aySonunuIslet()
+        +ornekVeri()
+    }
+    class Musteri {
+        -int no_
+        -string ad_
+        +hesapBagla(hesap)
+        +sahipMi(no)
+    }
+    class Hesap {
+        <<abstract>>
+        -string no_
+        -Para bakiye_
+        +paraCek(tutar, tarih)
+        +paraYatir(tutar, tarih)
+        +aySonu(tarih)*
+        +ozet()*
+        #cekilebilirMi(tutar, tarih)
+    }
+    class VadesizHesap {
+        -Para ekLimit_
+    }
+    class VadeliHesap {
+        -Tarih vade_
+        -double faiz_
+    }
+    class KrediKartiHesabi {
+        -Para limit_
+        -double faiz_
+    }
+    class SinirliGunluk~T~ {
+        +ekle(kayit)
+        +begin()
+        +end()
+    }
+    class Kuyruk~T~ {
+        +ekle(deger)
+        +cikar()
+        +begin()
+        +end()
+    }
+    class HashTablosu~T~ {
+        +ekle(anahtar, deger)
+        +bul(anahtar)
+    }
+    class Obek~T~ {
+        +ekle(deger)
+        +cikar()
+    }
+    class AramaAgaci~T~ {
+        +ekle(deger)
+        +sirali()
+    }
+    class BankaHatasi
+    Hesap <|-- VadesizHesap
+    Hesap <|-- VadeliHesap
+    Hesap <|-- KrediKartiHesabi
+    Banka o-- Hesap : shared_ptr
+    Musteri o-- Hesap : shared_ptr
+    Banka *-- Musteri
+    Banka *-- HashTablosu
+    Banka ..> Obek
+    Banka ..> AramaAgaci
+    Hesap *-- SinirliGunluk
+    SinirliGunluk *-- Kuyruk
+    BankaHatasi <|-- YetersizBakiye
+    BankaHatasi <|-- HesapBulunamadi
+    BankaHatasi <|-- VadeDolmadi
