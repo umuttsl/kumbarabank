@@ -286,6 +286,68 @@ private:
     std::vector<T> v_;
 };
 
+// ================= Ağaç ve rapor fonksiyonları =================
+
+// Küçükler sola, büyükler sağa. Soldan sağa gezince sıralı çıkıyor.
+template <typename T>
+class AramaAgaci {
+    struct Dugum {
+        T deger;
+        std::unique_ptr<Dugum> sol, sag;
+    };
+
+public:
+    void ekle(const T& d) { ekle(kok_, d); }
+    std::vector<T> sirali() const {
+        std::vector<T> liste;
+        gez(kok_.get(), liste);
+        return liste;
+    }
+
+private:
+    static void ekle(std::unique_ptr<Dugum>& n, const T& d) {
+        if (!n) n = std::make_unique<Dugum>(Dugum{d, nullptr, nullptr});
+        else ekle(d < n->deger ? n->sol : n->sag, d);
+    }
+    static void gez(const Dugum* n, std::vector<T>& liste) {
+        if (!n) return;
+        gez(n->sol.get(), liste);
+        liste.push_back(n->deger);
+        gez(n->sag.get(), liste);
+    }
+    std::unique_ptr<Dugum> kok_;
+};
+
+// Türkçe harfler sıralamada Z'den sonraya düşmesin diye: "Ç" -> "C~"
+std::string siraAnahtari(std::string ad) {
+    const std::pair<const char*, const char*> harfler[] = {
+        {"Ç", "C~"}, {"Ğ", "G~"}, {"İ", "I~"}, {"Ö", "O~"}, {"Ş", "S~"}, {"Ü", "U~"},
+        {"ç", "c~"}, {"ğ", "g~"}, {"ı", "h~"}, {"ö", "o~"}, {"ş", "s~"}, {"ü", "u~"}};
+    for (const auto& [harf, yeni] : harfler)
+        for (auto p = ad.find(harf); p != std::string::npos; p = ad.find(harf)) ad.replace(p, 2, yeni);
+    return ad;
+}
+
+template <typename T, typename Kosul>
+std::vector<T> filtrele(const std::vector<T>& v, Kosul kosul) {
+    std::vector<T> sonuc;
+    for (const T& x : v)
+        if (kosul(x)) sonuc.push_back(x);
+    return sonuc;
+}
+template <typename T, typename Al>
+Para topla(const std::vector<T>& v, Al al) {
+    Para toplam;
+    for (const T& x : v) toplam += al(x);
+    return toplam;
+}
+template <typename T, typename Once>
+void sirala(std::vector<T>& v, Once once) {
+    for (std::size_t i = 0; i < v.size(); ++i)
+        for (std::size_t j = i + 1; j < v.size(); ++j)
+            if (once(v[j], v[i])) std::swap(v[i], v[j]);
+}
+
 }  // namespace banka
 
 int main() {}
