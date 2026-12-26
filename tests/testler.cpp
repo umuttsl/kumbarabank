@@ -88,5 +88,16 @@ int main() {
     assert(o.bakiyeyeGoreSirali()[0]->no() == "TR0002");
     assert((o.musteriDizini() == std::vector<int>{1, 3, 2}));   // Ayşe, Çiğdem, Mehmet
 
+    // Sınır durumları
+    assert(Banka().enBuyukIslemler(10).empty());
+    assert(Banka().musteriDizini().empty());
+    SinirliGunluk<int> tek(1);
+    tek.ekle(1);
+    tek.ekle(2);
+    assert(tek.boyut() == 1);
+    for (int x : tek) assert(x == 2);
+    assert((Tarih{2026, 12, 31}.sonrakiAySonu() == Tarih{2027, 1, 31}));
+    assert(gunSayisi(2028, 2) == 29 && gunSayisi(2100, 2) == 28);
+
     std::cout << "Tüm testler geçti\n";
 }
