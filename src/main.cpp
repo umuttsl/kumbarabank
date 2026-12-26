@@ -348,6 +348,144 @@ void sirala(std::vector<T>& v, Once once) {
             if (once(v[j], v[i])) std::swap(v[i], v[j]);
 }
 
+// ================= Müşteri ve banka =================
+
+class Musteri {
+public:
+    Musteri(int no, std::string ad) : no_(no), ad_(ad) {}
+    int no() const { return no_; }
+    const std::string& ad() const { return ad_; }
+    void hesapBagla(std::shared_ptr<Hesap> h) { hesaplar_.push_back(h); }
+    Hesap& hesap(std::size_t i) { return *hesaplar_.at(i); }
+    bool sahipMi(const std::string& hesapNo) const {
+        for (const auto& h : hesaplar_)
+            if (h->no() == hesapNo) return true;
+        return false;
+    }
+
+private:
+    int no_;
+    std::string ad_;
+    std::vector<std::shared_ptr<Hesap>> hesaplar_;
+};
+
+struct HesapIslemi {
+    std::string no;
+    Islem islem;
+    bool operator<(const HesapIslemi& o) const { return islem.tutar < o.islem.tutar; }
+};
+
+class Banka {
+public:
+    const Tarih& bugun() const { return bugun_; }
+
+    int musteriEkle(const std::string& ad) {
+        if (ad.empty()) throw BankaHatasi("Ad boş olamaz.");
+        int no = static_cast<int>(musteriler_.size()) + 1;
+        musteriler_.emplace_back(no, ad);
+        return no;
+    }
+    Musteri& musteri(int no) {
+        if (no < 1 || no > static_cast<int>(musteriler_.size())) throw BankaHatasi("Müşteri bulunamadı.");
+        return musteriler_[no - 1];
+    }
+    Hesap& hesap(const std::string& no) {
+        const std::size_t* yer = tablo_.bul(no);
+        if (!yer) throw HesapBulunamadi("Hesap bulunamadı: " + no);
+        return *hesaplar_[*yer];
+    }
+    std::string yeniNo() const { return "TR" + std::to_string(10001 + hesaplar_.size()).substr(1); }
+
+    void hesapEkle(std::shared_ptr<Hesap> h, int musteriNo) {
+        Musteri& m = musteri(musteriNo);   // müşteri yoksa hesap da eklenmez
+        tablo_.ekle(h->no(), hesaplar_.size());
+        hesaplar_.push_back(h);
+        m.hesapBagla(h);
+    }
+    void ortakEkle(const std::string& no, int musteriNo) {
+        hesap(no);   // hesap yoksa burada hata verir
+        Musteri& m = musteri(musteriNo);
+        if (m.sahipMi(no)) throw BankaHatasi("Bu müşteri zaten hesabın sahibi.");
+        m.hesapBagla(hesaplar_[*tablo_.bul(no)]);
+    }
+    std::vector<std::string> sahipler(const std::string& no) const {
+        std::vector<std::string> adlar;
+        for (const Musteri& m : musteriler_)
+            if (m.sahipMi(no)) adlar.push_back(m.ad());
+        return adlar;
+    }
+    void havale(const std::string& kaynakNo, const std::string& hedefNo, Para t) {
+        Hesap& kaynak = hesap(kaynakNo);
+        Hesap& hedef = hesap(hedefNo);
+        if (&kaynak == &hedef) throw BankaHatasi("Aynı hesaba havale yapılamaz.");
+        kaynak.paraCek(t, bugun_, Tur::HavaleGiden);   // hata olursa burada durur, hiçbir şey değişmez
+        hedef.paraYatir(t, bugun_, Tur::HavaleGelen);
+    }
+    std::size_t aySonunuIslet() {
+        bugun_ = bugun_.sonrakiAySonu();
+        for (auto& h : hesaplar_) h->aySonu(bugun_);
+        return hesaplar_.size();
+    }
+
+    std::vector<const Hesap*> hesapListesi() const {
+        std::vector<const Hesap*> liste;
+        for (const auto& h : hesaplar_) liste.push_back(h.get());
+        return liste;
+    }
+    std::vector<HesapIslemi> enBuyukIslemler(std::size_t n) const {
+        Obek<HesapIslemi> obek;
+        for (const auto& h : hesaplar_)
+            for (const auto& i : h->gunluk()) obek.ekle({h->no(), i});
+        std::vector<HesapIslemi> sonuc;
+        while (sonuc.size() < n && !obek.bosMu()) sonuc.push_back(obek.cikar());
+        return sonuc;
+    }
+    std::vector<int> musteriDizini() const {   // ada göre sıralı müşteri numaraları
+        AramaAgaci<std::pair<std::string, int>> agac;
+        for (const Musteri& m : musteriler_) agac.ekle({siraAnahtari(m.ad()), m.no()});
+        std::vector<int> nolar;
+        for (const auto& k : agac.sirali()) nolar.push_back(k.second);
+        return nolar;
+    }
+    std::vector<const Hesap*> eksiBakiyeliler() const {
+        return filtrele(hesapListesi(), [](const Hesap* h) { return h->bakiye() < Para(0); });
+    }
+    Para toplamMevduat() const {
+        auto artida = filtrele(hesapListesi(), [](const Hesap* h) { return h->bakiye() > Para(0); });
+        return topla(artida, [](const Hesap* h) { return h->bakiye(); });
+    }
+    std::vector<const Hesap*> bakiyeyeGoreSirali() const {
+        auto liste = hesapListesi();
+        sirala(liste, [](const Hesap* a, const Hesap* b) { return a->bakiye() > b->bakiye(); });
+        return liste;
+    }
+
+    void ornekVeri() {
+        if (!musteriler_.empty()) throw BankaHatasi("Örnek veri sadece boş bankaya yüklenir.");
+        int ayse = musteriEkle("Ayşe Yılmaz"), mehmet = musteriEkle("Mehmet Kaya"), cigdem = musteriEkle("Çiğdem Demir");
+
+        auto ortak = std::make_shared<VadesizHesap>(yeniNo(), Para(100000));
+        ortak->paraYatir(Para(200000), {2026, 11, 2});
+        ortak->paraCek(Para(75000), {2026, 11, 17});
+        hesapEkle(ortak, ayse);
+        ortakEkle(ortak->no(), mehmet);
+
+        auto vadeli = std::make_shared<VadeliHesap>(yeniNo(), Tarih{2027, 5, 1}, 30);
+        vadeli->paraYatir(Para(1000000), {2026, 11, 5});
+        hesapEkle(vadeli, ayse);
+
+        auto kart = std::make_shared<KrediKartiHesabi>(yeniNo(), Para(500000), 4);
+        kart->paraCek(Para(80000), {2026, 11, 20});
+        hesapEkle(kart, cigdem);
+    }
+
+private:
+    Tarih bugun_;
+    std::vector<std::shared_ptr<Hesap>> hesaplar_;
+    std::vector<Musteri> musteriler_;
+    HashTablosu<std::size_t> tablo_;
+};
+
 }  // namespace banka
 
 int main() {}
