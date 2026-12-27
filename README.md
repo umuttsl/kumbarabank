@@ -11,7 +11,7 @@ Küçük bir banka programı. Müşteri ekleyip hesap açıyorsunuz, para yatır
 | Umut Sarıarslan | 453736 | Para, Tarih, Kuyruk, günlük, hash tablosu, öbek, dosya, testler |
 | Umud Elgün | 453755 | Hatalar, hesaplar, ağaç, raporlar, Musteri, Banka, menü |
 
-**Demo videosu:** [VIDEO BAĞLANTISI]
+**Demo videosu:** [docs/demo-video.mp4](https://github.com/umuttsl/kumbarabank/blob/main/docs/demo-video.mp4) (7 dakika, sesli; tarayıcıda oynamazsa indirip açın)
 
 ## Nasıl çalıştırılır
 
@@ -60,7 +60,7 @@ Menüde **9**'a basınca 3 müşteri ve 3 hesap yükleniyor.
 ```
 src/main.cpp      programın tamamı
 tests/testler.cpp testler
-docs/             rapor.pdf, sinif-diyagrami.png
+docs/             rapor.pdf, sinif-diyagrami.png, demo-video.mp4
 ```
 
 Yapay zekâ kullanımı `docs/rapor.pdf` içinde yazıyor.
